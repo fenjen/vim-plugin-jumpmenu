@@ -1,92 +1,111 @@
 # jumpmenu.vim
 
-A navigable menu for `:jumps`. Press `g<C-o>`, move with `j`/`k`, press `<CR>` to go.
+A navigable menu for Vim's three position lists: the **jumplist**, the
+**changelist** and your **marks**. Press `g<C-o>`, move with `j`/`k` (or `↓`/`↑`), switch
+list with `h`/`l` (or `←`/`→`), press `<CR>` to go.
 
 ```
-    3    120    0  src/parser.c   return parse_expr(p);
-    2     90    0  src/parser.c   static int prec(int op)
-    1    120    0  include/ast.h  struct node *ast_new(int kind);
->   0     45    0  src/main.c     run(argv[1]);
-    1     20    0  src/main.c     int main(int argc, char **argv)
+ < [jumps]   changes   marks  >
+   4^O     120    0  src/parser.c    return parse_expr(p);
+   3^O      90    0  src/parser.c    static int prec(int op)
+   2^O     120    0  include/ast.h   struct node *ast_new(int kind);
+   1^O      45    0  src/main.c      run(argv[1]);
+ >          20    0  src/main.c      int main(int argc, char **argv)
 ```
 
-Columns: current-position marker, jump count, line, column, file, line text.
-The `>` row is where you are now; rows above it are `CTRL-O` territory, rows
-below are `CTRL-I`. The number in the second column is exactly the count you
-would have typed by hand.
+The first column is the keystroke that performs the jump — `3^O`, `2g;`,
+`` `a `` — so the menu is also a reminder of the native command. Then line,
+column, file, and the text of that line.
 
 ## Install
 
-_`getjumplist()` requires Vim 8.0.1507+ or Neovim 0.3+_
+Copy `plugin/`, `autoload/` and `syntax/` into `~/.vim/` (Neovim:
+`~/.config/nvim/`, Windows: `~/vimfiles/`), or drop the whole directory into
+`pack/plugins/start/`.
 
-Copy the `plugin/`, `autoload/` and `syntax/` directories into `~/.vim/`
-(or `~/.config/nvim/`).
-
-Or use [vimplug]([vimplug](https://github.com/junegunn/vim-plug)):
-
-```vim
-silent! call plug#begin()
-silent! Plug 'fenjen/vim-plugin-jumpmenu'
-silent! call plug#end()
-```
+Needs Vim 8.0.1507+ or Neovim 0.3+. The marks view additionally needs
+`getmarklist()` (Vim 8.2.0759+, Neovim 0.6+); without it the menu silently
+offers just jumps and changes.
 
 ## Usage
 
-| Key        | Action                    |
-|------------|---------------------------|
-| `g<C-o>`   | open the menu             |
-| `j` / `k`  | move                      |
-| `<CR>`     | jump to the selected entry|
-| `q`, `<Esc>`, `<C-c>` | close, do nothing |
+| Key                  | Action                          |
+|----------------------|---------------------------------|
+| `g<C-o>`             | open the menu                   |
+| `j` / `k`            | move the selection              |
+| `←` / `→`, `h` / `l` | switch between the three lists  |
+| `<CR>`               | go to the selected entry        |
+| `q`, `<Esc>`, `<C-c>`| close, do nothing               |
 
-`:JumpMenu` does the same thing.
+`:JumpMenu` opens the same thing; `:JumpMenu changes` (with completion) opens a
+specific list.
+
+By default the menu reopens on whichever list you used last. Set
+`g:jumpmenu_sticky = 0` to always start on jumps.
+
+## The three lists
+
+**jumps** — where you have been. Populated by real jump motions (`G`, `/`,
+`n`, `%`, `{`, `` ` ``, `:edit`, tag jumps), not by `hjkl`, `w`, or scrolling.
+Activated with `<C-o>` / `<C-i>`.
+
+**changes** — where you have edited, in the current buffer only. Activated with
+`g;` / `g,`. A new entry appears when a new undo block starts, so a run of
+edits inside one insert session counts once.
+
+**marks** — lowercase marks from every loaded buffer (current buffer first),
+then global `A`–`Z` and the numbered `0`–`9` viminfo marks. Activated with
+`` ` ``.
 
 ## Configuration
 
-The default key is `g<C-o>`, claimed only if nothing else has mapped it.
-Pick another one with:
-
 ```vim
-let g:jumpmenu_map = '<F3>'
+let g:jumpmenu_map         = 'g<C-o>'  " the one key that opens the menu
+let g:jumpmenu_map_jumps   = ''        " optional direct keys, e.g. '<F3>'
+let g:jumpmenu_map_changes = ''        "                        e.g. '<F4>'
+let g:jumpmenu_map_marks   = ''        "                        e.g. '<F5>'
+let g:jumpmenu_sticky      = 1         " reopen on the last used list
+let g:jumpmenu_marks       = 'abc...XYZ0123456789'  " which marks to show
+let g:jumpmenu_marks_scope = 'loaded'  " or 'buffer' for this buffer only
+let g:jumpmenu_name_width  = 40        " max width of the file column
+let g:jumpmenu_text_width  = 60        " max width of the line-text column
+let g:jumpmenu_use_popup   = 1         " Vim only: 0 forces a split
 ```
 
-Or turn the default off and map it yourself:
+A key is claimed only if it is free. `:verbose nmap g<C-o>` shows what has it.
+To map things yourself:
 
 ```vim
 let g:jumpmenu_default_mapping = 0
 nmap <Leader>j <Plug>(jumpmenu)
+nmap <F4>      <Plug>(jumpmenu-changes)
 ```
-
-Other options, with defaults:
-
-```vim
-let g:jumpmenu_map        = 'g<C-o>'
-let g:jumpmenu_name_width = 40   " max width of the file column
-let g:jumpmenu_text_width = 60   " max width of the line-text column
-let g:jumpmenu_use_popup  = 1    " Vim only: 0 forces a split instead of a popup
-```
-
-`:verbose nmap g<C-o>` tells you whether something else has already taken a key.
 
 ## How it works
 
-The menu is built from `getjumplist()`. Choosing an entry replays the real
-motion — `execute 'normal! 3' . "\<C-o>"` — rather than `:edit`-ing the file
-and moving the cursor. That matters: the native motion keeps the jumplist
-itself consistent, loads the target buffer the way Vim normally would, and
-leaves you able to `CTRL-I` straight back.
+Choosing an entry replays the real motion — `execute 'normal! 3' . "\<C-o>"`,
+`2g;`, `` `a `` — rather than `:edit`-ing a file and moving the cursor. The
+native motions keep the lists themselves consistent, load target buffers the
+way Vim normally would, and leave you able to jump straight back.
 
-The UI is a `popup_menu()` in Vim, a floating window in Neovim 0.5+, and a
-bottom split anywhere else.
+All three lists are collected when the menu opens, while your own window and
+buffer are still current. This matters: the changelist and local marks are
+buffer-relative, and reading them after the menu's scratch buffer is focused
+would return the scratch buffer's lists. Switching with `←`/`→` therefore only
+swaps what is displayed; nothing is re-read.
+
+The UI is `popup_menu()` in Vim (with a filter that handles `←`/`→` and
+delegates everything else to `popup_filter_menu()`), a floating window in
+Neovim 0.5+, and a bottom split anywhere else.
 
 ## Notes
 
-- The jumplist is per-window, so the menu always acts on the window you opened
-  it from.
-- Line text is only shown for buffers that are already loaded; Vim's own
-  `:jumps` behaves the same way, and loading every file just to draw a menu
-  would be slow.
+- The lists are per-window (jumps) or per-buffer (changes, local marks), so the
+  menu always acts on the window you opened it from.
+- A lowercase mark in another buffer needs that buffer to be current before
+  `` ` `` works, so those rows do a `:buffer` first. That is one thing you
+  cannot do with a single native keystroke, and the only place where the first
+  column is not literally typeable.
+- Line text is shown only for buffers that are already loaded, as `:jumps` does.
 - Selecting the `>` row does nothing — you are already there.
-- `<Esc>` is mapped in the split/float menu. If your `ttimeoutlen` is very
-  large, arrow keys there may feel sluggish; use `q` instead, or drop the
-  `<Esc>` mapping in `autoload/jumpmenu.vim`.
+- Empty lists show a placeholder row rather than an empty menu.
